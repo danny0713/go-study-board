@@ -144,7 +144,7 @@
           <button type="button" id="btnRedo" title="Shortcut: Y" class="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-stone-200 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-40 transition" disabled>
             Redo [Y]
           </button>
-          <button type="button" id="btnPassTurn" title="Pass current turn without placing a stone" class="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-stone-200 bg-white text-stone-700 hover:bg-stone-100 transition">
+          <button type="button" id="btnPassTurn" title="Shortcut: P" class="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-stone-200 bg-white text-stone-700 hover:bg-stone-100 transition">
             Pass
           </button>
           <button type="button" id="btnNumbers" title="Shortcut: N" class="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-stone-200 bg-white text-stone-700 hover:bg-stone-50 transition">
@@ -3363,22 +3363,7 @@
         }
         folderListEl.innerHTML = folderHtml;
 
-        const hoverTip = document.getElementById('hoverNameTooltip');
-        if (hoverTip) {
-          folderListEl.querySelectorAll('[data-pfld-hover]').forEach(el => {
-            el.addEventListener('mouseenter', () => {
-              const name = el.getAttribute('data-pfld-hover');
-              if (!name) return;
-              hoverTip.textContent = name.split('/').join(' / ');
-              hoverTip.classList.remove('hidden');
-              const rect = el.getBoundingClientRect();
-              const tipW = hoverTip.offsetWidth || 180;
-              hoverTip.style.left = `${Math.min(window.innerWidth - tipW - 12, Math.max(8, rect.left + 8))}px`;
-              hoverTip.style.top = `${Math.max(8, rect.top - hoverTip.offsetHeight - 6)}px`;
-            });
-            el.addEventListener('mouseleave', () => hoverTip.classList.add('hidden'));
-          });
-        }
+
 
 
 
@@ -3521,11 +3506,7 @@
           const turnText = (q.firstTurn || 1) === 1 ? t('blackToPlay') : t('whiteToPlay');
           const diffInfo = getDifficultyBadgeInfo(q.difficulty || 'Medium');
 
-          let folderOpts = `<option value="" ${!q.folder ? 'selected' : ''}>${t('uncategorized')}</option>`;
-          for (const f of folders) {
-            const esc = f.replace(/"/g, '&quot;');
-            folderOpts += `<option value="${esc}" ${q.folder === f ? 'selected' : ''}>${f}</option>`;
-          }
+          const folderOpts = buildProblemFolderOptionsHtml(q.folder || '');
 
           const diffOpts = ['Easy', 'Medium', 'Hard'].map(d =>
             `<option value="${d}" ${(q.difficulty || 'Medium') === d ? 'selected' : ''}>${t('diffShort_' + d)}</option>`
@@ -3636,6 +3617,7 @@
               questions.splice(toIdx, 0, moved);
               saveDatabaseToStorage(true);
               renderDatabase();
+              renderLectures();
             }
           }
           draggedQuestionId = null;
@@ -4726,8 +4708,18 @@
           return total;
         };
 
+        const qOrderMap = new Map(questions.map((q, idx) => [q.id, idx]));
+        const sortByProblemBankIfSol = (list, fldObj) => {
+          if (!fldObj || fldObj.section !== 'solutions') return list;
+          return [...list].sort((a, b) => {
+            const ia = (a.linkedQuestionId && qOrderMap.has(a.linkedQuestionId)) ? qOrderMap.get(a.linkedQuestionId) : Number.MAX_SAFE_INTEGER;
+            const ib = (b.linkedQuestionId && qOrderMap.has(b.linkedQuestionId)) ? qOrderMap.get(b.linkedQuestionId) : Number.MAX_SAFE_INTEGER;
+            return ia - ib;
+          });
+        };
+
         const renderLectureFolderBlock = (fld, depth = 0) => {
-          const items = visibleLectures.filter(l => l.folderId === fld.id);
+          const items = sortByProblemBankIfSol(visibleLectures.filter(l => l.folderId === fld.id), fld);
           const children = lectureFolders.filter(c => c.parentId === fld.id);
           const recCount = getRecursiveNoteCount(fld.id);
           const dBadge = getShortDiffBadge(fld.difficulty || 'Medium');
@@ -4808,30 +4800,7 @@
         `;
 
         lectureListEl.innerHTML = rootZoneHtml + notesSectionHtml + solSectionHtml;
-        const hoverTip = document.getElementById('hoverNameTooltip');
-        if (hoverTip) {
-          hoverTip.classList.add('hidden');
-          lectureListEl.querySelectorAll('[data-hover-name]').forEach(el => {
-            el.addEventListener('mouseenter', (e) => {
-              const name = el.getAttribute('data-hover-name');
-              if (!name) return;
-              hoverTip.textContent = name;
-              hoverTip.classList.remove('hidden');
-              const rect = el.getBoundingClientRect();
-              const tipW = hoverTip.offsetWidth || 180;
-              const left = Math.min(window.innerWidth - tipW - 12, Math.max(8, rect.left + 12));
-              const top = Math.max(8, rect.top - hoverTip.offsetHeight - 6);
-              hoverTip.style.left = `${left}px`;
-              hoverTip.style.top = `${top}px`;
-            });
-            el.addEventListener('mouseleave', () => {
-              hoverTip.classList.add('hidden');
-            });
-            el.addEventListener('dragstart', () => {
-              hoverTip.classList.add('hidden');
-            });
-          });
-        }
+        const hTip = document.getElementById('hoverNameTooltip'); if (hTip) hTip.classList.add('hidden');
 
         // Inline folder rename input focus/commit
         lectureListEl.querySelectorAll('[data-rename-input]').forEach(inp => {
@@ -5258,7 +5227,8 @@
           </div>
 
           ${(() => {
-            const folderSiblings = lectures.filter(l => (l.folderId || '') === (lec.folderId || ''));
+            const curFldObj = lec.folderId ? lectureFolders.find(f => f.id === lec.folderId) : null;
+            const folderSiblings = sortByProblemBankIfSol(lectures.filter(l => (l.folderId || '') === (lec.folderId || '')), curFldObj);
             const curIdx = folderSiblings.findIndex(l => l.id === lec.id);
             const prevLec = curIdx > 0 ? folderSiblings[curIdx - 1] : null;
             const nextLec = (curIdx >= 0 && curIdx < folderSiblings.length - 1) ? folderSiblings[curIdx + 1] : null;
@@ -5849,6 +5819,7 @@
         else if (k === 's') { btnSound.click(); }
         else if (k === 'x') { btnClear.click(); }
         else if (k === 'q') { openSaveQuestionModal(); }
+        else if (k === 'p' && activeTab === 'board') { if (btnPassTurn) btnPassTurn.click(); }
         else if (k === 'r' && studyBaseline) { btnResetBaseline.click(); }
       });
 
@@ -6209,7 +6180,7 @@
           rmAddGoalInline: '+ Add goal...',
           rmEditModeBtn: 'Edit Roadmap',
           rmDoneBadge: '✓ Done',
-          passBtn: 'Pass',
+          passBtn: 'Pass [P]',
           randBtn: '🎲 Random',
           histLbl: 'History:',
           histStart: 'Start',
@@ -6425,7 +6396,7 @@
           rmAddGoalInline: '+ 新增目標...',
           rmEditModeBtn: '編輯路線圖',
           rmDoneBadge: '✓ 已完成',
-          passBtn: '虛手',
+          passBtn: '虛手 [P]',
           randBtn: '🎲 隨機抽題',
           histLbl: '手順：',
           histStart: '開局',
@@ -6644,12 +6615,12 @@
           ['A', '輪流對弈'], ['B', '擺黑子'], ['W', '擺白子'], ['E', '刪子'],
           ['M', '標記 A/B/C'], ['Z / ←', '悔棋（上一步）'], ['Y / →', '取消悔棋（下一步）'], ['N', '顯示／隱藏手數'],
           ['C', '顯示／隱藏座標'], ['K', '開關自動提子'], ['S', '開關落子音效'], ['X', '清空棋盤'],
-          ['Q', '儲存題目'], ['R', '回到開局位置'], ['← / →', '筆記內棋盤上下手'], ['?', '開啟／關閉此說明']
+          ['P', '虛手（Pass）'], ['Q', '儲存題目'], ['R', '回到開局位置'], ['← / →', '筆記內棋盤上下手'], ['?', '開啟／關閉此說明']
         ] : [
           ['A', 'Alternate Play'], ['B', 'Place Black'], ['W', 'Place White'], ['E', 'Erase Stone'],
           ['M', 'Mark A/B/C'], ['Z / ←', 'Undo Move'], ['Y / →', 'Redo Move'], ['N', 'Toggle Move Numbers'],
           ['C', 'Toggle Coordinates'], ['K', 'Toggle Auto-Capture'], ['S', 'Toggle Sound'], ['X', 'Clear Board'],
-          ['Q', 'Save Question'], ['R', 'Reset to Start'], ['← / →', 'Step Note Board'], ['?', 'Toggle This Help']
+          ['P', 'Pass Turn'], ['Q', 'Save Question'], ['R', 'Reset to Start'], ['← / →', 'Step Note Board'], ['?', 'Toggle This Help']
         ];
         bodyEl.innerHTML = rows.map(([k, desc]) =>
           `<div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-stone-50 border border-stone-200"><kbd class="px-1.5 py-0.5 rounded bg-white border border-stone-300 font-bold text-stone-900">${k}</kbd><span class="text-stone-700">${desc}</span></div>`
@@ -6668,6 +6639,29 @@
         shortcutsModal.addEventListener('click', (e) => {
           if (e.target === shortcutsModal) shortcutsModal.classList.add('hidden');
         });
+      }
+
+      const hoverTipEl = document.getElementById('hoverNameTooltip');
+      if (hoverTipEl) {
+        document.addEventListener('mouseover', (e) => {
+          const el = e.target.closest('[data-pfld-hover], [data-hover-name]');
+          if (!el) return;
+          const raw = el.getAttribute('data-pfld-hover') || el.getAttribute('data-hover-name');
+          if (!raw) return;
+          hoverTipEl.textContent = el.hasAttribute('data-pfld-hover') ? raw.split('/').join(' / ') : raw;
+          hoverTipEl.classList.remove('hidden');
+          const rect = el.getBoundingClientRect();
+          const tipW = hoverTipEl.offsetWidth || 180;
+          hoverTipEl.style.left = `${Math.min(window.innerWidth - tipW - 12, Math.max(8, rect.left + 10))}px`;
+          hoverTipEl.style.top = `${Math.max(8, rect.top - hoverTipEl.offsetHeight - 6)}px`;
+        });
+        document.addEventListener('mouseout', (e) => {
+          const el = e.target.closest('[data-pfld-hover], [data-hover-name]');
+          if (el && (!e.relatedTarget || !el.contains(e.relatedTarget))) {
+            hoverTipEl.classList.add('hidden');
+          }
+        });
+        document.addEventListener('dragstart', () => hoverTipEl.classList.add('hidden'));
       }
 
       window.onload = () => {
